@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { Counter, Registry } from '@prometheus-io/client';
+import { Counter, Histogram, Registry } from '@prometheus-io/client';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -28,16 +28,25 @@ export function createApp(repository: TaskRepository, origin = 'http://localhost
     labelNames: ['method', 'route', 'status'] as const,
     registers: [metricsRegistry],
   });
+  const httpRequestDuration = new Histogram({
+    name: 'http_request_duration_seconds',
+    help: 'Duration of completed HTTP responses in seconds, excluding health checks and metrics scrapes.',
+    labelNames: ['method', 'route'] as const,
+    buckets: [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+    registers: [metricsRegistry],
+  });
 
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     const startedAt = performance.now();
 
     res.once('finish', () => {
+      const durationMs = performance.now() - startedAt;
       const routePath = req.route?.path;
       const route = typeof routePath === 'string' ? routePath : 'unmatched';
       if (!operationalRoutes.has(route)) {
         httpRequests.inc({ method: req.method, route, status: String(res.statusCode) });
+        httpRequestDuration.observe({ method: req.method, route }, durationMs / 1000);
       }
 
       console.log(JSON.stringify({
@@ -46,7 +55,7 @@ export function createApp(repository: TaskRepository, origin = 'http://localhost
         method: req.method,
         route,
         status: res.statusCode,
-        durationMs: Number((performance.now() - startedAt).toFixed(2)),
+        durationMs: Number(durationMs.toFixed(2)),
       }));
     });
 

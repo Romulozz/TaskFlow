@@ -80,7 +80,7 @@
     "/metrics": {
       "get": {
         "operationId": "getMetrics",
-        "description": "Métricas internas para Prometheus. El contador http_requests_total agrupa las respuestas completadas por método, plantilla de ruta y código HTTP. Excluye /health, /ready y /metrics.",
+        "description": "Métricas internas para Prometheus. El contador http_requests_total agrupa las respuestas completadas por método, plantilla de ruta y código HTTP. El histograma http_request_duration_seconds agrupa sus duraciones en segundos por método y plantilla de ruta. Ambas métricas excluyen /health, /ready y /metrics.",
         "responses": {
           "200": {
             "description": "Métricas en formato de texto de Prometheus",
@@ -89,7 +89,7 @@
                 "schema": {
                   "type": "string"
                 },
-                "example": "# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",route=\"/api/tasks\",status=\"200\"} 3\n"
+                "example": "# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",route=\"/api/tasks\",status=\"200\"} 3\n# TYPE http_request_duration_seconds histogram\nhttp_request_duration_seconds_bucket{le=\"0.005\",method=\"GET\",route=\"/api/tasks\"} 1\nhttp_request_duration_seconds_bucket{le=\"+Inf\",method=\"GET\",route=\"/api/tasks\"} 3\nhttp_request_duration_seconds_sum{method=\"GET\",route=\"/api/tasks\"} 0.027\nhttp_request_duration_seconds_count{method=\"GET\",route=\"/api/tasks\"} 3\n"
               }
             }
           },
