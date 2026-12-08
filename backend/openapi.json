@@ -77,6 +77,35 @@
         }
       }
     },
+    "/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "description": "Métricas internas para Prometheus. El contador http_requests_total agrupa las respuestas completadas por método, plantilla de ruta y código HTTP. Excluye /health, /ready y /metrics.",
+        "responses": {
+          "200": {
+            "description": "Métricas en formato de texto de Prometheus",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",route=\"/api/tasks\",status=\"200\"} 3\n"
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks": {
       "get": {
         "operationId": "listTasks",

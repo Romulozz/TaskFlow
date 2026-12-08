@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { Counter, Registry } from '@prometheus-io/client';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -17,19 +18,33 @@ const validateId: RequestHandler = (req, res, next) => {
   next();
 };
 const notFound = { error: { code: 'NOT_FOUND', message: 'Tarea no encontrada.' } };
+const operationalRoutes = new Set(['/health', '/ready', '/metrics']);
 export function createApp(repository: TaskRepository, origin = 'http://localhost:5173') {
   const app = express();
+  const metricsRegistry = new Registry();
+  const httpRequests = new Counter({
+    name: 'http_requests_total',
+    help: 'Completed HTTP responses excluding health checks and metrics scrapes.',
+    labelNames: ['method', 'route', 'status'] as const,
+    registers: [metricsRegistry],
+  });
+
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     const startedAt = performance.now();
 
     res.once('finish', () => {
-      const route = req.route?.path;
+      const routePath = req.route?.path;
+      const route = typeof routePath === 'string' ? routePath : 'unmatched';
+      if (!operationalRoutes.has(route)) {
+        httpRequests.inc({ method: req.method, route, status: String(res.statusCode) });
+      }
+
       console.log(JSON.stringify({
         event: 'http_request',
         timestamp: new Date().toISOString(),
         method: req.method,
-        route: typeof route === 'string' ? route : 'unmatched',
+        route,
         status: res.statusCode,
         durationMs: Number((performance.now() - startedAt).toFixed(2)),
       }));
@@ -44,6 +59,11 @@ export function createApp(repository: TaskRepository, origin = 'http://localhost
   app.get('/ready', async (_req, res) => {
     try { await repository.ready(); res.json({ status: 'ok' }); }
     catch { res.status(503).json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'La base de datos no está disponible o falta ejecutar las migraciones.' } }); }
+  });
+  app.get('/metrics', async (_req, res) => {
+    const metrics = await metricsRegistry.metrics();
+    res.set({ 'Content-Type': metricsRegistry.contentType, 'Cache-Control': 'no-store' });
+    res.end(metrics);
   });
   app.get('/api/tasks', async (_req, res) => { res.json(await repository.list()); });
   app.post('/api/tasks', async (req, res) => {
