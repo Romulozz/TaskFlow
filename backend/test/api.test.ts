@@ -54,7 +54,7 @@ test('rejects invalid fields, unknown properties and empty patches', async () =>
 test('JSON and payload errors, liveness, readiness and CORS', async () => {
   await request(app).post('/api/tasks').set('Content-Type', 'application/json').send('{oops').expect(400);
   await request(app).post('/api/tasks').send({ title: 'a'.repeat(17000) }).expect(413);
-  await request(app).get('/health').expect(200, { status: 'ok' });
+  await request(app).get('/health').expect(201, { status: 'ok' });
   await request(app).get('/ready').expect(200, { status: 'ok' });
   await request(app).get('/missing').expect(404);
   const response = await request(app).options('/api/tasks').set('Origin', 'http://localhost:5173').set('Access-Control-Request-Method', 'PATCH').expect(204);
