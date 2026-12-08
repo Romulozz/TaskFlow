@@ -73,3 +73,28 @@ test('SQL metacharacters are stored as text and database constraints apply', asy
   await request(app).get('/ready').expect(200);
   await request(app).delete(`/api/tasks/${result.body.id}`).expect(204);
 });
+
+test('Prometheus metrics count completed responses by route template, method and status', async () => {
+  const metricsApp = createApp(new TaskRepository(adapter));
+  await request(metricsApp).get('/health').expect(200);
+  await request(metricsApp).get('/ready').expect(200);
+  const initial = await request(metricsApp).get('/metrics')
+    .expect(200)
+    .expect('Content-Type', /^text\/plain;\s*version=0\.0\.4/)
+    .expect('Cache-Control', 'no-store');
+  assert.match(initial.text, /^# TYPE http_requests_total counter$/m);
+  assert.doesNotMatch(initial.text, /^http_requests_total\{/m);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await request(metricsApp).get('/api/tasks').expect(200);
+  }
+  await request(metricsApp).get('/api/tasks/invalid-first-id').expect(400);
+  await request(metricsApp).get('/api/tasks/invalid-second-id').expect(400);
+  await request(metricsApp).get('/missing').expect(404);
+
+  const metrics = await request(metricsApp).get('/metrics').expect(200);
+  assert.match(metrics.text, /^http_requests_total\{method="GET",route="\/api\/tasks",status="200"\} 3$/m);
+  assert.match(metrics.text, /^http_requests_total\{method="GET",route="\/api\/tasks\/:id",status="400"\} 2$/m);
+  assert.match(metrics.text, /^http_requests_total\{method="GET",route="unmatched",status="404"\} 1$/m);
+  assert.doesNotMatch(metrics.text, /(?:invalid-first-id|invalid-second-id|route="\/(?:health|ready|metrics)")/);
+});
