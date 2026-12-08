@@ -7,3 +7,5 @@ dist/
 *.log
 *.tsbuildinfo
 coverage/
+k8s/backend-secrets.yml
+k8s/postgres-secrets.yml

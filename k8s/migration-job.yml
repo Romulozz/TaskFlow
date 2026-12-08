@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: taskflow-migration
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: migrate
+        image: romulozz/taskflow-backend:1.0.0
+        envFrom:
+        - configMapRef:
+            name: postgres-config
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_PASSWORD
+        command: ["node", "-e"]
+        args:
+        - |
+          const { spawnSync } = require("node:child_process");
+
+          // Codifica cada parte para admitir contraseñas con caracteres especiales.
+          const user = encodeURIComponent(process.env.POSTGRES_USER);
+          const password = encodeURIComponent(process.env.POSTGRES_PASSWORD);
+          const database = encodeURIComponent(process.env.POSTGRES_DB);
+          const databaseUrl = "postgresql://" + user + ":" + password
+            + "@postgres-service:5432/" + database;
+
+          const migration = spawnSync("npm", ["run", "db:migrate:prod"], {
+            env: { ...process.env, DATABASE_URL: databaseUrl },
+            stdio: "inherit",
+          });
+          process.exitCode = migration.status ?? 1;
