@@ -15,7 +15,7 @@ spec:
         app: frontend-deployment
     spec:
       containers:
-      - image: romulozz/taskflow-frontend:1.0.0
+      - image: romulozz/taskflow-frontend:1.0.1
         name: taskflow-frontend
         ports:
         - containerPort: 80
