@@ -74,10 +74,10 @@ No hay autenticación, usuarios, cloud ni despliegue productivo. CORS no sustitu
 
 Consulta el [README principal](../README.md#iniciar-con-docker-compose) para configurar las variables e iniciar PostgreSQL, migraciones, backend y frontend.
 
-La imagen multi-stage ejecuta la API compilada como usuario `node`. Compose espera a que PostgreSQL esté saludable y a que el servicio `migrate` termine con código 0 antes de iniciar backend. Ambos servicios reutilizan la imagen `taskflow-backend:local` y `backend/.env`.
+La imagen multi-stage ejecuta la API compilada como usuario `node`. Compose espera a que PostgreSQL esté saludable y a que el servicio `migrate` termine con código 0 antes de iniciar backend. El frontend espera a que el backend responda en `/ready`. En el Compose de desarrollo, backend y migrate reutilizan la imagen `taskflow-backend:local` y `backend/.env`.
 
 `npm run db:migrate` utiliza TypeScript para desarrollo; `npm run db:migrate:prod` ejecuta `dist/migrate.js` y lee `migrations/001_tasks.sql` dentro de la imagen. El contenedor puntual de migración debe terminar; Exited (0) es normal.
 
 La construcción ejecuta `npm run test:backend`. `npm test` incluye además la integración con Vite y requiere las dependencias del frontend instaladas.
 
-El usuario confirmó arranque, CRUD integrado y persistencia tras down/up sin eliminar el volumen. No se ha registrado una prueba aislada de migración desde una base vacía como evidencia independiente. Las imágenes `1.0.0` y `latest` ya fueron publicadas en Docker Hub y el usuario confirmó su ejecución con `compose.hub.yml`. Consulta el README principal para conocer el alcance de esa validación.
+La migración de la imagen publicada en Docker Hub se verificó desde una base vacía en `linux/arm64` y `linux/amd64`. El [README principal](../README.md#validación-de-la-fase-2) detalla el entorno y los resultados.

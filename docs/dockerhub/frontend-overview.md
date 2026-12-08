@@ -90,6 +90,15 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/ready').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 2s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
   frontend:
@@ -97,7 +106,8 @@ services:
     ports:
       - "127.0.0.1:8080:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
@@ -127,7 +137,7 @@ Para revisar errores:
 docker compose logs --tail=50 db migrate backend frontend
 ```
 
-El healthcheck de PostgreSQL comprueba disponibilidad; la migración crea el esquema antes del arranque de la API. Si esta falla, consulta sus logs. Nginx podría devolver un error transitorio mientras la API termina de iniciar.
+Compose espera a PostgreSQL, ejecuta la migración y arranca la API. Nginx arranca cuando `/ready` confirma que la API puede acceder al esquema.
 
 ## Persistencia y limpieza
 

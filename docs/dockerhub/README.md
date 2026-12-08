@@ -1,6 +1,6 @@
 # Textos para Docker Hub
 
-Preparados a partir del código del proyecto y de las etiquetas/plataformas reportadas por el usuario. El usuario confirmó el funcionamiento de las imágenes publicadas mediante `compose.hub.yml`. No se verificaron aquí los manifests remotos, ambas arquitecturas por separado ni una ejecución en un equipo completamente limpio. Estos textos no se publicaron automáticamente en Docker Hub.
+Estos textos se prepararon para las fichas de Docker Hub. El [README principal](../../README.md#validación-de-la-fase-2) recoge la validación de los manifiestos remotos y de la ejecución con `compose.hub.yml` en ambas plataformas.
 
 ## romulozz/taskflow-backend
 

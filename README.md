@@ -6,9 +6,18 @@ MVP de gestión de tareas: React + TypeScript → Nginx → API Express → Post
 
 La aplicación está integrada mediante Docker Compose, con imágenes propias para frontend y backend, migración automática y datos persistidos en un volumen. El usuario confirmó el CRUD desde la interfaz y la conservación de tareas después de `docker compose down` y un nuevo arranque. La configuración externa se revisó sin exponer credenciales.
 
-La Fase 1 tiene el flujo funcional y la persistencia verificados por el usuario. En Fase 2 se publicaron las imágenes de frontend y backend con etiquetas `1.0.0` y `latest`, y el usuario confirmó el funcionamiento del conjunto mediante `compose.hub.yml`, sin construcción local. Plataformas reportadas: `linux/amd64` y `linux/arm64`.
+La Fase 1 tiene el flujo funcional y la persistencia verificados por el usuario. La Fase 2 quedó cerrada con la publicación y la validación del despliegue desde Docker Hub.
 
-La publicación y la prueba funcional desde Docker Hub están realizadas. No se ha registrado evidencia independiente de una ejecución en un equipo completamente limpio ni de una prueba en cada arquitectura. La prueba aislada desde una base inicialmente vacía tampoco se ha certificado por separado. Se conserva esta distinción antes de declarar verificado todo el criterio de entorno limpio de la Fase 2.
+### Validación de la Fase 2
+
+El 28 de noviembre de 2026 se probó `compose.hub.yml` con las imágenes `1.0.0`, sin construir localmente. Cada ejecución usó un motor Docker temporal sin imágenes, contenedores ni volúmenes previos. Se utilizó Docker-in-Docker sobre Docker Desktop en un Mac Apple Silicon, con ejecución nativa de `arm64` y emulación de `amd64`.
+
+| Plataforma | Migración desde un volumen vacío | Arranque de Nginx | Postman CLI |
+|---|---|---|---|
+| `linux/arm64` | Salida 0, tabla `tasks` vacía | Sin reinicios | 24 de 24 aserciones |
+| `linux/amd64` | Salida 0, tabla `tasks` vacía | Sin reinicios | 24 de 24 aserciones |
+
+Las pruebas comprobaron la disponibilidad de `/ready`, la entrega del frontend, el CRUD a través de Nginx y la persistencia de la misma tarea tras `docker compose down` y un nuevo arranque. Los manifiestos de Docker Hub contienen ambas plataformas. Para cada imagen, `1.0.0` y `latest` apuntaban al mismo índice al momento de la prueba.
 
 ## Arquitectura
 
@@ -18,7 +27,7 @@ Navegador → localhost:8080 → frontend (Nginx:80)
                               └── /api/   → backend:3000 → db:5432
                                                            └── volumen postgres-db
 
-Arranque de la API: db healthy → migrate termina con código 0 → backend
+Orden de arranque: db healthy → migrate termina con código 0 → backend healthy → frontend
 ```
 
 Frontend, backend y base comparten la red predeterminada de Compose. `migrate` usa la imagen del backend y ejecuta una tarea puntual. `Exited (0)` en ese servicio es el resultado correcto.
@@ -61,7 +70,7 @@ docker compose config --quiet
 docker compose up --build
 ```
 
-El healthcheck comprueba que PostgreSQL acepta conexiones. Después `migrate` ejecuta `npm run db:migrate:prod` y, si termina correctamente, se inicia el backend. La migración inicial crea `tasks` sin borrar datos existentes; no es todavía un sistema de migraciones versionadas para cambios futuros de esquema.
+El healthcheck comprueba que PostgreSQL acepta conexiones. Después `migrate` ejecuta `npm run db:migrate:prod` y, si termina correctamente, se inicia el backend. El frontend espera una respuesta satisfactoria de `/ready`. La migración inicial crea `tasks` sin borrar datos existentes; no es todavía un sistema de migraciones versionadas para cambios futuros de esquema.
 
 Abre **http://localhost:8080**. Para ejecutar en segundo plano, utiliza `docker compose up -d --build`.
 
@@ -119,7 +128,7 @@ docker compose -f compose.hub.yml down
 
 **Diferencia de volúmenes:** el Compose de desarrollo declara el nombre fijo `postgres-db`. El archivo de Docker Hub omite ese nombre y utiliza un volumen con prefijo de proyecto, por ejemplo `taskflow_postgres-db`. Por tanto, puede presentar una base distinta de la anterior; no mueve ni elimina automáticamente sus datos. Solo será una base vacía si ese volumen no existía previamente. `down` sin `-v` conserva los datos de la modalidad utilizada.
 
-El usuario confirmó que la ejecución con este archivo funciona. No se realizó una nueva prueba de arranque durante la actualización documental ni se verificaron los manifests remotos. Los textos preparados para las fichas de Docker Hub están en [docs/dockerhub](docs/dockerhub/README.md).
+Los textos preparados para las fichas de Docker Hub están en [docs/dockerhub](docs/dockerhub/README.md).
 
 ## Persistencia y limpieza
 
@@ -141,6 +150,8 @@ PostgreSQL creaba la base, pero la tabla de tareas aún no existía. `depends_on
 ### Frontend sin conexión a la API
 
 El proxy de Vite no se incluye en `dist`. Nginx ahora reenvía `/api/` a `http://backend:3000`, conservando el prefijo. Su configuración está en `frontend/nginx/nginx.conf` y se copia a la imagen.
+
+En el primer arranque con un volumen vacío, Nginx podía iniciarse antes del backend y fallar al resolver su nombre. Compose ahora espera a que el backend responda en `/ready` antes de iniciar el frontend.
 
 ### Contenedor con una imagen anterior
 
