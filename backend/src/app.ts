@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -19,6 +20,23 @@ const notFound = { error: { code: 'NOT_FOUND', message: 'Tarea no encontrada.' }
 export function createApp(repository: TaskRepository, origin = 'http://localhost:5173') {
   const app = express();
   app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    const startedAt = performance.now();
+
+    res.once('finish', () => {
+      const route = req.route?.path;
+      console.log(JSON.stringify({
+        event: 'http_request',
+        timestamp: new Date().toISOString(),
+        method: req.method,
+        route: typeof route === 'string' ? route : 'unmatched',
+        status: res.statusCode,
+        durationMs: Number((performance.now() - startedAt).toFixed(2)),
+      }));
+    });
+
+    next();
+  });
   app.use(helmet());
   app.use(cors({ origin }));
   app.use(express.json({ limit: '16kb' }));
