@@ -1,12 +1,19 @@
 # TaskFlow
 
-MVP de gestión de tareas: React + TypeScript → Nginx → API Express → PostgreSQL.
+Aplicación de gestión de tareas con React, TypeScript, Express y PostgreSQL. El proyecto recorre un laboratorio de DevOps desde Docker Compose hasta Kubernetes en Minikube, con CI/CD y monitoreo en Prometheus y Grafana.
 
 ## Estado del proyecto
 
-La aplicación está integrada mediante Docker Compose, con imágenes propias para frontend y backend, migración automática y datos persistidos en un volumen. El usuario confirmó el CRUD desde la interfaz y la conservación de tareas después de `docker compose down` y un nuevo arranque. La configuración externa se revisó sin exponer credenciales.
+**Fases 0 a 5 completadas.** El alcance es un laboratorio local.
 
-La Fase 1 tiene el flujo funcional y la persistencia verificados por el usuario. La Fase 2 quedó cerrada con la publicación y la validación del despliegue desde Docker Hub.
+| Fase | Entrega verificada |
+| --- | --- |
+| 0 · Aplicación | CRUD de tareas desde la interfaz y persistencia en PostgreSQL. |
+| 1 · Docker Compose | Imágenes propias, migración de la base y conservación de datos tras recrear los contenedores. |
+| 2 · Docker Hub | Imágenes versionadas verificadas en AMD64 y ARM64 desde entornos limpios. |
+| 3 · Kubernetes | Despliegue en Minikube con Services, Secrets, un Job de migración y volumen persistente. Se probaron una actualización y un rollback. |
+| 4 · CI/CD | GitHub Actions valida los pull requests y publica ambas imágenes a partir de un tag de Git. |
+| 5 · Observabilidad | Logs HTTP, contador e histograma del backend, Prometheus, dashboard en Grafana y una prueba de fallo y recuperación. |
 
 ### Validación de la Fase 2
 
@@ -21,6 +28,8 @@ Las pruebas comprobaron la disponibilidad de `/ready`, la entrega del frontend, 
 
 ## Arquitectura
 
+### Docker Compose
+
 ```text
 Navegador → localhost:8080 → frontend (Nginx:80)
                               ├── /       → archivos de dist
@@ -31,6 +40,16 @@ Orden de arranque: db healthy → migrate termina con código 0 → backend heal
 ```
 
 Frontend, backend y base comparten la red predeterminada de Compose. `migrate` usa la imagen del backend y ejecuta una tarea puntual. `Exited (0)` en ese servicio es el resultado correcto.
+
+### Kubernetes en Minikube
+
+```text
+Navegador → Service frontend → Nginx → Service backend → Express → PostgreSQL → PV/PVC
+Prometheus → http://backend:3000/metrics
+Grafana → http://prometheus:9090
+```
+
+El Job `taskflow-migration` prepara el esquema antes de iniciar la aplicación. Los manifiestos fijan el frontend en `1.0.1`, el backend en `1.0.4` y la imagen del Job en `1.0.0`, que contiene la migración inicial.
 
 ## Iniciar con Docker Compose
 
@@ -130,6 +149,117 @@ docker compose -f compose.hub.yml down
 
 Los textos preparados para las fichas de Docker Hub están en [docs/dockerhub](docs/dockerhub/README.md).
 
+## Desplegar en Minikube
+
+Requiere Docker, Minikube y `kubectl`. Ejecuta los comandos desde la raíz del repositorio.
+
+### 1. Preparar el clúster y los Secrets
+
+```sh
+minikube start -p minikube --driver=docker
+```
+
+En un clúster nuevo con un volumen de PostgreSQL vacío, genera una contraseña hexadecimal con `openssl` y crea los dos Secrets requeridos. Si ya tienes PostgreSQL inicializado, conserva las credenciales asociadas a ese volumen. El usuario `postgres` y la base `taskflow` coinciden con el [ConfigMap de PostgreSQL](k8s/postgres-config.yml).
+
+```sh
+taskflow_pg_password=$(openssl rand -hex 24)
+printf 'POSTGRES_PASSWORD=%s\n' "$taskflow_pg_password" |
+  kubectl --context=minikube -n default create secret generic postgres-secret --from-env-file=/dev/stdin
+printf 'DATABASE_URL=postgresql://postgres:%s@postgres-service:5432/taskflow\n' "$taskflow_pg_password" |
+  kubectl --context=minikube -n default create secret generic backend-secret --from-env-file=/dev/stdin
+unset taskflow_pg_password
+```
+
+### 2. Levantar PostgreSQL, ejecutar la migración y desplegar la aplicación
+
+```sh
+kubectl --context=minikube -n default apply -f k8s/postgres-config.yml \
+  -f k8s/postgres-pv.yml -f k8s/postgres-pvc.yml -f k8s/postgres.yml
+kubectl --context=minikube -n default wait --for=jsonpath='{.status.phase}'=Bound pvc/postgres-pvc --timeout=120s
+kubectl --context=minikube -n default rollout status deployment/postgres-deployment --timeout=120s
+
+kubectl --context=minikube -n default apply -f k8s/migration-job.yml
+kubectl --context=minikube -n default wait --for=condition=complete job/taskflow-migration --timeout=300s
+
+kubectl --context=minikube -n default apply -f k8s/backend.yml -f k8s/frontend.yml
+kubectl --context=minikube -n default rollout status deployment/backend-deployment --timeout=120s
+kubectl --context=minikube -n default rollout status deployment/frontend-deployment --timeout=120s
+kubectl --context=minikube -n default port-forward service/frontend 8081:80
+```
+
+Con el túnel activo, abre `http://127.0.0.1:8081/`. En otra terminal, comprueba la API a través de Nginx con `curl -fsS http://127.0.0.1:8081/api/tasks`. En una base nueva devuelve `[]`.
+
+## CI/CD con GitHub Actions
+
+- [CI](.github/workflows/ci.yml) instala las dependencias con `npm ci`, compila frontend y backend y ejecuta las pruebas automatizadas en los pull requests hacia `main`. Usa Node.js 24 en Ubuntu 24.04.
+- [Publicación](.github/workflows/publish.yml) toma un tag `vX.Y.Z`, vuelve a ejecutar CI y publica las imágenes `X.Y.Z` de ambos componentes en Docker Hub para `linux/amd64` y `linux/arm64`. [Ejecución de `v1.0.4`](https://github.com/Romulozz/TaskFlow/actions/runs/48173390980)
+- Para actualizar Minikube, elige la imagen publicada en el manifiesto correspondiente, aplica el archivo y comprueba el despliegue con `kubectl rollout status`.
+
+## Observabilidad en Minikube
+
+```sh
+kubectl --context=minikube -n default apply -f k8s/prometheus-config.yml -f k8s/prometheus.yml
+kubectl --context=minikube -n default rollout status deployment/prometheus-deployment --timeout=120s
+kubectl --context=minikube -n default apply -f k8s/grafana-config.yml -f k8s/grafana.yml
+kubectl --context=minikube -n default rollout status deployment/grafana-deployment --timeout=120s
+kubectl --context=minikube -n default port-forward service/grafana 3001:3000
+```
+
+Abre `http://127.0.0.1:3001` e inicia sesión en Grafana. En el primer ingreso de una instalación nueva, el usuario y la contraseña iniciales son `admin`. Grafana pide cambiar la contraseña al entrar. [Inicio de sesión en Grafana](https://grafana.com/docs/grafana/latest/setup-grafana/sign-in-to-grafana/)
+
+En **Explore**, elige la fuente **Prometheus** y ejecuta `up{job="taskflow-backend"}`. El valor `1` confirma que Prometheus pudo leer `/metrics`. La fuente se aprovisiona desde el [ConfigMap de Grafana](k8s/grafana-config.yml), y el [ConfigMap de Prometheus](k8s/prometheus-config.yml) programa lecturas cada 15 segundos.
+
+Consulta los logs HTTP del backend con este comando.
+
+```sh
+kubectl --context=minikube -n default logs deployment/backend-deployment --since=2m
+```
+
+Cada respuesta completada genera un log JSON con método, ruta, código HTTP y duración. El backend expone `http_requests_total` y `http_request_duration_seconds` en `/metrics`.
+
+### Dashboard de TaskFlow
+
+Crea tres paneles **Time series**, elige la fuente **Prometheus** y ejecuta las consultas en modo **Range**.
+
+#### Peticiones por segundo
+
+```promql
+sum(rate(http_requests_total{job="taskflow-backend", route=~"/api/tasks(/:id)?"}[5m]))
+```
+
+#### Errores del backend (%)
+
+Selecciona la unidad **Percent (0-100)**.
+
+```promql
+100 * (
+  sum(rate(http_requests_total{
+    job="taskflow-backend", route=~"/api/tasks(/:id)?", status=~"5.."
+  }[5m])) or vector(0)
+) / (
+  sum(rate(http_requests_total{job="taskflow-backend", route=~"/api/tasks(/:id)?"}[5m])) > 0
+)
+```
+
+#### Latencia p95 del backend
+
+Selecciona la unidad **Milliseconds (ms)**.
+
+```promql
+1000 * histogram_quantile(
+  0.95,
+  sum by (le) (rate(http_request_duration_seconds_bucket{
+    job="taskflow-backend", route=~"/api/tasks(/:id)?"
+  }[5m]))
+)
+```
+
+Usa un rango de **Last 15 minutes** y recarga TaskFlow para generar tráfico. Prometheus y Grafana usan volúmenes `emptyDir` para este laboratorio. Si se reemplaza el pod de Prometheus, se reinicia el historial de métricas. Si se reemplaza el de Grafana, su fuente de datos se carga desde el ConfigMap y los paneles se pueden recrear con la tabla anterior.
+
+### Validación de la fase final
+
+El 8 de diciembre de 2026 se probó una caída controlada de PostgreSQL en Minikube. El backend registró `503` en `/ready` y `500` en `/api/tasks`. Prometheus observó `up: 1 → 0 → 1`. Tras restaurar PostgreSQL, `/api/tasks` volvió a `200` y devolvió la misma tarea. El PVC continuó enlazado.
+
 ## Persistencia y limpieza
 
 ```sh
@@ -140,6 +270,8 @@ docker compose up -d
 `down` elimina contenedores y red, pero conserva el volumen `postgres-db`. Se confirmó manualmente que las tareas reaparecen tras este ciclo.
 
 **`docker compose down -v` elimina el volumen y los datos.** No lo uses para reiniciar normalmente ni para solucionar errores. Prueba bases vacías en un entorno aislado. El volumen tiene un nombre explícito, por lo que cambiar solo el nombre del proyecto Compose no basta para aislarlo.
+
+En Minikube, PostgreSQL usa `postgres-pvc`, enlazado a un volumen `hostPath` del nodo. Para pausar el laboratorio, cierra los túneles con `Ctrl+C` y ejecuta `minikube stop -p minikube`.
 
 ## Problemas resueltos
 
@@ -165,7 +297,7 @@ Reiniciar un contenedor no incorpora cambios en archivos copiados con `COPY`. El
 
 ## Desarrollo y pruebas fuera de contenedores
 
-Requiere Node.js 22.12+ y dependencias de ambas carpetas:
+Usa Node.js 24, la misma versión principal que ejecuta CI, e instala las dependencias de ambas carpetas.
 
 ```sh
 npm ci --prefix frontend
@@ -175,7 +307,7 @@ npm run build --prefix backend
 npm test --prefix backend
 ```
 
-Las pruebas usan PGlite temporal; no modifican la base de Compose. Incluyen CRUD, validaciones, persistencia tras reabrir la base y cliente HTTP → Vite → Express. La construcción Docker del backend ejecuta solo `test:backend`, porque su contexto no incluye el frontend.
+Las pruebas usan una base PGlite temporal. Incluyen CRUD, validaciones, persistencia tras reabrir la base, formato y conteo de métricas Prometheus e integración del cliente HTTP con Vite y Express. La construcción Docker del backend ejecuta `test:backend` dentro del contexto del backend.
 
 Para desarrollar únicamente el frontend con Vite mientras backend y db siguen en Compose:
 
