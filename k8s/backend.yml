@@ -15,7 +15,7 @@ spec:
         app: backend-deployment
     spec:
       containers:
-      - image: romulozz/taskflow-backend:1.0.1
+      - image: romulozz/taskflow-backend:1.0.4
         name: taskflow-backend
         ports:
         - containerPort: 3000
